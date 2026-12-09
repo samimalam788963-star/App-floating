@@ -1,0 +1,331 @@
+FootballFloatAI/
+├── settings.gradle.kts
+├── build.gradle.kts
+├── gradle.properties
+└── app/
+    ├── build.gradle.kts
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── java/com/example/footballfloatai/
+        │   ├── MainActivity.kt
+        │   └── FloatAssistService.kt
+        └── res/
+            ├── xml/accessibility_service_config.xml
+            └── values/strings.xmlpluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "FootballFloatAI"
+include(":app")plugins {
+    id("com.android.application") version "8.7.3" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+}org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=officialplugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.example.footballfloatai"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.example.footballfloatai"
+        minSdk = 30
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+    }
+}<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:label="Football Float AI"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+
+        </activity>
+
+        <service
+            android:name=".FloatAssistService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true"
+            android:label="Football Float AI">
+
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config"/>
+
+        </service>
+
+    </application>
+</manifest>package com.example.footballfloatai
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class MainActivity : Activity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(30, 40, 30, 30)
+        }
+
+        layout.addView(TextView(this).apply {
+            text = "Football Float AI\nEnable Accessibility Service"
+            textSize = 20f
+        })
+
+        layout.addView(Button(this).apply {
+            text = "Enable Accessibility"
+            setOnClickListener {
+                startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                )
+            }
+        })
+
+        setContentView(layout)
+    }
+}package com.example.footballfloatai
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.widget.Button
+
+class FloatAssistService : AccessibilityService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var floatingButton: Button? = null
+    private var running = false
+    private var busy = false
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        createFloatingButton()
+    }
+
+    private fun createFloatingButton() {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        val button = Button(this).apply {
+            text = "START AI"
+
+            setOnClickListener {
+                running = !running
+                text = if (running) "STOP AI" else "START AI"
+
+                if (running) checkScreen()
+            }
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+
+        params.gravity = Gravity.TOP or Gravity.END
+        params.x = 20
+        params.y = 200
+
+        wm.addView(button, params)
+        floatingButton = button
+    }
+
+    private fun checkScreen() {
+        if (!running || busy) return
+
+        busy = true
+
+        takeScreenshot(
+            android.view.Display.DEFAULT_DISPLAY,
+            mainExecutor,
+            object : TakeScreenshotCallback {
+
+                override fun onSuccess(result: ScreenshotResult) {
+                    val buffer = result.hardwareBuffer
+
+                    val bitmap = Bitmap.wrapHardwareBuffer(
+                        buffer,
+                        result.colorSpace
+                    )
+
+                    buffer.close()
+
+                    if (bitmap != null) {
+                        val image = bitmap.copy(
+                            Bitmap.Config.ARGB_8888,
+                            false
+                        )
+
+                        bitmap.recycle()
+
+                        val footballFound = detectFootball(image)
+                        image.recycle()
+
+                        if (!footballFound && running) {
+                            shoot()
+                        }
+                    }
+
+                    busy = false
+
+                    if (running) {
+                        handler.postDelayed(
+                            { checkScreen() },
+                            700
+                        )
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    busy = false
+
+                    if (running) {
+                        handler.postDelayed(
+                            { checkScreen() },
+                            1200
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    private fun detectFootball(bitmap: Bitmap): Boolean {
+        val cx = bitmap.width / 2
+        val cy = bitmap.height / 2
+
+        val radius = 70
+        var dark = 0
+        var white = 0
+        var total = 0
+
+        for (y in (cy-radius)..(cy+radius) step 5) {
+            for (x in (cx-radius)..(cx+radius) step 5) {
+
+                if (x !in 0 until bitmap.width ||
+                    y !in 0 until bitmap.height) continue
+
+                val color = bitmap.getPixel(x, y)
+
+                val brightness = (
+                    Color.red(color) +
+                    Color.green(color) +
+                    Color.blue(color)
+                ) / 3
+
+                if (brightness < 75) dark++
+                if (brightness > 205) white++
+
+                total++
+            }
+        }
+
+        if (total == 0) return false
+
+        val darkRatio = dark.toFloat() / total
+        val whiteRatio = white.toFloat() / total
+
+        return darkRatio > 0.035f &&
+               whiteRatio > 0.16f &&
+               darkRatio < 0.38f
+    }
+
+    private fun shoot() {
+        val dm = resources.displayMetrics
+
+        val path = Path().apply {
+            moveTo(
+                dm.widthPixels / 2f,
+                dm.heightPixels / 2f
+            )
+        }
+
+        val gesture = GestureDescription.Builder()
+            .addStroke(
+                GestureDescription.StrokeDescription(
+                    path,
+                    0,
+                    60
+                )
+            )
+            .build()
+
+        dispatchGesture(gesture, null, null)
+    }
+
+    override fun onAccessibilityEvent(
+        event: AccessibilityEvent?
+    ) {}
+
+    override fun onInterrupt() {
+        running = false
+    }
+
+    override fun onDestroy() {
+        running = false
+
+        floatingButton?.let {
+            (getSystemService(WINDOW_SERVICE) as WindowManager)
+                .removeView(it)
+        }
+
+        super.onDestroy()
+    }
+}<accessibility-service
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:notificationTimeout="100"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:description="@string/service_description"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"/><resources>
+    <string name="service_description">
+        Floating Football AI helper
+    </string>
+</resources>
