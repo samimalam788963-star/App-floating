@@ -1,5 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Football Auto Shoot</string>
-    <string name="accessibility_service_description">Auto shoot ke liye zaroori hai. Football icon detect karke khali jagah pe shoot karega.</string>
-</resources>
+<resources><string name="service_description">Floating helper to demonstrate screen checking and tapping.</string></resources>
